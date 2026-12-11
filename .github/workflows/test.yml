@@ -8,6 +8,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # sha256 of the terraform binary inside terraform_1.14.5_linux_amd64.zip.
+  # Update together with .terraform-version.
+  TERRAFORM_SHA256: 6aca390c6327682673fe2fe76e91f5e09f641bb2e61bb05cdd3769fb6542dfd7
   TERRAFORM_DOCS_VERSION: 0.24.0
   TERRAFORM_DOCS_SHA256: 9005daf969de0b50134493a2c00078b49f5f5b39d021cda7c89bf4d4f3d776d3
   TFLINT_VERSION: v0.63.1
@@ -17,18 +20,22 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Read Terraform version
         id: tfver
         run: echo "version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_version: ${{ steps.tfver.outputs.version }}
+          terraform_wrapper: false
+
+      - name: Verify Terraform binary
+        run: printf '%s  %s\n' "${TERRAFORM_SHA256}" "$(command -v terraform)" | sha256sum --check
 
       - name: Cache tflint binary
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: /usr/local/bin/tflint
           key: tflint-${{ env.TFLINT_VERSION }}-${{ env.TFLINT_SHA256 }}
@@ -50,7 +57,7 @@ jobs:
           fi
 
       - name: Cache tflint plugins
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.tflint.d
           key: tflint-plugins-${{ hashFiles('.tflint.hcl') }}
@@ -69,7 +76,9 @@ jobs:
           sudo mv terraform-docs /usr/local/bin/terraform-docs
 
       - run: terraform fmt -check -recursive
-      - run: terraform init -backend=false
+      # Providers come only from the committed .terraform.lock.hcl. A provider
+      # missing from the lock file fails here instead of being fetched unpinned.
+      - run: terraform init -backend=false -lockfile=readonly
       - run: terraform validate
       - run: tflint --init
       - run: tflint --recursive
